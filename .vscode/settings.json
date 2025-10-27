@@ -1,0 +1,18 @@
+{
+    "files.associations": {
+        "user.h": "c",
+        "stat.h": "c",
+        "types.h": "c",
+        "compare": "c",
+        "fcntl.h": "c",
+        "fs.h": "c",
+        "bit": "c",
+        "cmath": "c",
+        "concepts": "c",
+        "type_traits": "c",
+        "limits": "c",
+        "new": "c",
+        "typeinfo": "c",
+        "param.h": "c"
+    }
+}
