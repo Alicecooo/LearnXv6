@@ -7,6 +7,7 @@
 #include "proc.h"
 #include "vm.h"
 
+
 uint64
 sys_exit(void)
 {
@@ -104,4 +105,31 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+uint64
+sys_interpose(void){
+  struct proc *p = myproc();
+  uint64 mask;      
+  char allowed_path[MAXPATH];
+ 
+
+  argaddr(0, &mask);
+  if (mask < 0) {
+    return -1;
+  }
+
+  if (argstr(1, allowed_path, MAXPATH) < 0) {
+    return -1;
+  }
+
+  if (mask >= (1ULL << 32)) {
+    return -1;
+  }
+ 
+  p->mask = mask;
+  strncpy(p->allowed_path, allowed_path, MAXPATH);
+ p->allowed_path[MAXPATH-1] = '\0';
+  return 0;
+ 
 }

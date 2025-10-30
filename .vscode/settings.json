@@ -1,0 +1,17 @@
+{
+    "files.associations": {
+        "syscall.h": "c",
+        "param.h": "c",
+        "types.h": "c",
+        "stat.h": "c",
+        "user.h": "c",
+        "proc.h": "c",
+        "defs.h": "c",
+        "fs.h": "c",
+        "file.h": "c",
+        "sleeplock.h": "c",
+        "fcntl.h": "c",
+        "riscv.h": "c",
+        "vm.h": "c"
+    }
+}

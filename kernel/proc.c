@@ -278,6 +278,7 @@ kfork(void)
 
   // Cause fork to return 0 in the child.
   np->trapframe->a0 = 0;
+  
 
   // increment reference counts on open file descriptors.
   for(i = 0; i < NOFILE; i++)
@@ -288,6 +289,10 @@ kfork(void)
   safestrcpy(np->name, p->name, sizeof(p->name));
 
   pid = np->pid;
+  np->mask = p->mask;
+  safestrcpy(np->allowed_path, p->allowed_path, MAXPATH);
+  np->allowed_path[MAXPATH-1] = '\0';
+
 
   release(&np->lock);
 
