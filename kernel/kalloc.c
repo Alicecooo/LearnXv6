@@ -9,6 +9,8 @@
 #include "riscv.h"
 #include "defs.h"
 
+
+
 void freerange(void *pa_start, void *pa_end);
 
 extern char end[]; // first address after kernel.
@@ -23,10 +25,16 @@ struct {
   struct run *freelist;
 } kmem;
 
+struct {
+  struct spinlock lock;
+  struct run *freelist;
+} superkmem;
+
 void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
+  initlock(&superkmem.lock, "superkmem");
   freerange(end, (void*)PHYSTOP);
 }
 
@@ -34,7 +42,10 @@ void
 freerange(void *pa_start, void *pa_end)
 {
   char *p;
-  p = (char*)PGROUNDUP((uint64)pa_start);
+  p = (char*)SUPERPGROUNDUP((uint64)pa_start);
+  for(; p + SUPERPGSIZE <=(char*)PHYSTOP - 16*SUPERPGSIZE;p += SUPERPGSIZE)
+    superfree(p);
+  p = (char*)PGROUNDUP((uint64)p);
   for(; p + PGSIZE <= (char*)pa_end; p += PGSIZE)
     kfree(p);
 }
@@ -43,6 +54,24 @@ freerange(void *pa_start, void *pa_end)
 // which normally should have been returned by a
 // call to kalloc().  (The exception is when
 // initializing the allocator; see kinit above.)
+void superfree(void *pa) 
+{
+  struct run *r;
+
+  if((char*)pa < end || (uint64)pa >= PHYSTOP)
+    panic("superfree");
+
+  // Fill with junk to catch dangling refs.
+  memset(pa, 1, SUPERPGSIZE);
+
+  r = (struct run*)pa;
+
+  acquire(&superkmem.lock);
+  r->next = superkmem.freelist;
+  superkmem.freelist = r;
+  release(&superkmem.lock);
+}
+
 void
 kfree(void *pa)
 {
@@ -65,6 +94,22 @@ kfree(void *pa)
 // Allocate one 4096-byte page of physical memory.
 // Returns a pointer that the kernel can use.
 // Returns 0 if the memory cannot be allocated.
+void * 
+superalloc(void) 
+{
+  struct run *r;
+
+  acquire(&superkmem.lock);
+  r = superkmem.freelist;
+  if (r)
+    superkmem.freelist = r->next;
+  release(&superkmem.lock);
+
+  if(r)
+    memset((char*)r, 5, SUPERPGSIZE); // fill with junk
+  return (void*)r;
+}
+
 void *
 kalloc(void)
 {

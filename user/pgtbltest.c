@@ -106,8 +106,11 @@ supercheck(char *end)
 
   for (uint64 p = s;  p < s + 512 * PGSIZE; p += PGSIZE) {
     pte_t pte = (pte_t) pgpte((void *) p);
-    if(pte == 0)
+    uint64 pa = (uint64)p; 
+    printf("Check pte for pa=0x%lx: pte=0x%lx\n", pa, pte);
+    if(pte == 0){
       err("no pte");
+    }
     if ((uint64) last_pte != 0 && pte != last_pte) {
         err("pte different");
     }

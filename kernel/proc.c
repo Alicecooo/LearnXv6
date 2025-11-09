@@ -146,7 +146,7 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
-  return p;
+  return p;  
 }
 
 // free a proc structure and the data hanging from it,
@@ -177,6 +177,8 @@ pagetable_t
 proc_pagetable(struct proc *p)
 {
   pagetable_t pagetable;
+  struct usyscall *usys;
+  char *usys_page; 
 
   // An empty page table.
   pagetable = uvmcreate();
@@ -202,6 +204,33 @@ proc_pagetable(struct proc *p)
     return 0;
   }
 
+  #ifdef LAB_PGTBL 
+  
+  usys_page = kalloc();  // 分配一页物理内存（4KB）
+  if(usys_page == 0){
+    uvmunmap(pagetable, TRAPFRAME, 1, 0);
+    uvmunmap(pagetable, TRAMPOLINE, 1, 0);
+    uvmfree(pagetable, 0);
+    return 0;
+  }
+
+  // 初始化struct usyscall
+  usys = (struct usyscall *)usys_page;  // 转换为struct指针
+  usys->pid = p->pid;  // 存入当前进程PID
+
+  // 映射USYSCALL虚拟地址到物理页
+  if(mappages(pagetable, USYSCALL, PGSIZE,
+              (uint64)usys_page,  
+              PTE_R | PTE_U) < 0){  // 只读+用户可访问
+    kfree(usys_page);  // 映射失败，释放物理页
+    uvmunmap(pagetable, TRAPFRAME, 1, 0);
+    uvmunmap(pagetable, TRAMPOLINE, 1, 0);
+    uvmfree(pagetable, 0);
+    return 0;
+  }
+  #endif
+
+
   return pagetable;
 }
 
@@ -210,6 +239,9 @@ proc_pagetable(struct proc *p)
 void
 proc_freepagetable(pagetable_t pagetable, uint64 sz)
 {
+  #ifdef LAB_PGTBL 
+  uvmunmap(pagetable, USYSCALL, 1, 1);
+  #endif
   uvmunmap(pagetable, TRAMPOLINE, 1, 0);
   uvmunmap(pagetable, TRAPFRAME, 1, 0);
   uvmfree(pagetable, sz);
