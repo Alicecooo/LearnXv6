@@ -80,15 +80,25 @@ usertrap(void)
   if(killed(p))
     kexit(-1);
 
+
+
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
+  if(which_dev == 2){
+     (p->lasttick)++;
+     if( p->lasttick == p->tick && p->ialarm == 0 && p->tick > 0){
+      *(p->alarmframe) = *(p->trapframe);
+       p->trapframe->epc = (uint64)p->alarmhandler;
+       p->ialarm = 1;
+       p->lasttick = 0;
+    }
     yield();
-
+  }
+  
   prepare_return();
-
+  
   // the user page table to switch to, for trampoline.S
   uint64 satp = MAKE_SATP(p->pagetable);
-
+ 
   // return to trampoline.S; satp value in a0.
   return satp;
 }
@@ -105,7 +115,7 @@ prepare_return(void)
   // kerneltrap() to usertrap(). because a trap from kernel
   // code to usertrap would be a disaster, turn off interrupts.
   intr_off();
-
+  
   // send syscalls, interrupts, and exceptions to uservec in trampoline.S
   uint64 trampoline_uservec = TRAMPOLINE + (uservec - trampoline);
   w_stvec(trampoline_uservec);
@@ -119,13 +129,12 @@ prepare_return(void)
 
   // set up the registers that trampoline.S's sret will use
   // to get to user space.
-  
+
   // set S Previous Privilege mode to User.
   unsigned long x = r_sstatus();
   x &= ~SSTATUS_SPP; // clear SPP to 0 for user mode
   x |= SSTATUS_SPIE; // enable interrupts in user mode
   w_sstatus(x);
-
   // set S Exception Program Counter to the saved user pc.
   w_sepc(p->trapframe->epc);
 }

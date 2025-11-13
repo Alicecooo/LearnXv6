@@ -124,13 +124,24 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
-
+  
+  
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
     freeproc(p);
     release(&p->lock);
     return 0;
   }
+
+  if((p->alarmframe = (struct trapframe *)kalloc()) == 0){
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+  p->tick = 0;
+  p->alarmhandler = 0;
+  p->lasttick = 0;
+  p->ialarm = 0;
 
   // An empty user page table.
   p->pagetable = proc_pagetable(p);
@@ -155,9 +166,17 @@ found:
 static void
 freeproc(struct proc *p)
 {
-  if(p->trapframe)
-    kfree((void*)p->trapframe);
+  if(p->trapframe){
+   kfree((void*)p->trapframe);
+  }
   p->trapframe = 0;
+  
+  if(p->alarmframe){
+    kfree((void*)p->alarmframe);
+  }
+  p->alarmframe=0;
+
+  
   if(p->pagetable)
     proc_freepagetable(p->pagetable, p->sz);
   p->pagetable = 0;

@@ -149,3 +149,17 @@ printfinit(void)
 {
   initlock(&pr.lock, "pr");
 }
+
+void
+backtrace(void){
+  printf("backtrace:\n");  
+  uint64 fp;
+  fp = r_fp();
+  uint64 end = PGROUNDUP(fp);
+  while(fp < end){
+   uint64 ret =  *(pte_t*)(fp-0x8);
+   uint64 pre =  *(pte_t*)(fp-0x10); //16 no 10
+   printf("%p\n",(void*)ret);
+    fp = pre;
+  }
+}

@@ -67,7 +67,6 @@ sys_pause(void)
 {
   int n;
   uint ticks0;
-
   argint(0, &n);
   if(n < 0)
     n = 0;
@@ -79,6 +78,7 @@ sys_pause(void)
       return -1;
     }
     sleep(&ticks, &tickslock);
+    backtrace();
   }
   release(&tickslock);
   return 0;
@@ -104,4 +104,34 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+
+
+ uint64
+ sys_sigalarm(void){
+
+   int n;
+   uint64 p;
+   argint(0,&n);
+   argaddr(1,&p);
+
+  struct proc *proc = myproc();
+  proc->tick = n;               
+  proc->alarmhandler = (void(*)())p;  
+  proc->lasttick = 0;          
+
+  if (n == 0) {
+    proc->ialarm = 0;
+  }
+  return 0;
+ }
+
+uint64 
+sys_sigreturn(void){
+
+  struct proc *p = myproc();
+  *p->trapframe = *p->alarmframe;
+  p->ialarm = 0;
+  return p->trapframe->a0;
 }
