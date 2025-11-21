@@ -10,6 +10,7 @@
 #include "file.h"
 #include "net.h"
 
+#define  MAX_PORT  1<<16  // test? 128   1 << 16?
 // xv6's ethernet and IP addresses
 static uint8 local_mac[ETHADDR_LEN] = { 0x52, 0x54, 0x00, 0x12, 0x34, 0x56 };
 static uint32 local_ip = MAKE_IP_ADDR(10, 0, 2, 15);
@@ -19,26 +20,85 @@ static uint8 host_mac[ETHADDR_LEN] = { 0x52, 0x55, 0x0a, 0x00, 0x02, 0x02 };
 
 static struct spinlock netlock;
 
+
+struct data{
+  int  src; 
+  short sport; 
+  int len;  // length, including udp header, not including IP header
+  char* load; 
+};
+
+
+struct portmanager {
+  struct data portdatas[16];
+  int is_bound;              // 是否已绑定（0=未绑定，1=已绑定）
+  int head,tail;
+  int count;             
+  struct spinlock lock;      
+}portmanager;
+
+ 
+struct portmanager portmanagers[MAX_PORT];
+
+
+static int queue_push(struct portmanager *ctx, struct data portdata) {
+
+
+  if (ctx->count >= 16) {
+    return -1;  
+  }
+  
+  
+  ctx->portdatas[ctx->tail].src = portdata.src;
+  ctx->portdatas[ctx->tail].sport = portdata.sport;
+  ctx->portdatas[ctx->tail].load = kalloc();
+  memset(ctx->portdatas[ctx->tail].load, 0, PGSIZE);
+  memmove((void*)ctx->portdatas[ctx->tail].load, (void*)portdata.load, portdata.len);
+  ctx->portdatas[ctx->tail].len = portdata.len;
+
+  ctx->tail = (ctx->tail + 1) % 16;
+  ctx->count++;
+  wakeup(ctx);
+  return 0;
+}
+
 void
 netinit(void)
 {
   initlock(&netlock, "netlock");
+  for (int i = 0; i < MAX_PORT; i++) {
+    portmanagers[i].is_bound = 0;
+    portmanagers[i].count = 0;
+    portmanagers[i].head = 0;
+    portmanagers[i].tail = 0;
+    initlock(&portmanagers[i].lock, "portmanagers");  
+  }
 }
 
 
 //
 // bind(int port)
-// prepare to receive UDP packets address to the port,
+// prepare to rece ive UDP packets address to the port,
 // i.e. allocate any queues &c needed.
 //
 uint64
 sys_bind(void)
 {
-  //
-  // Your code here.
-  //
-
+  int port;
+  argint(0 , &port);
+  if(port< 0){
+    return -1;
+  }  
+ 
+ acquire(&portmanagers[port].lock);
+if(portmanagers[port].is_bound == 1){
+  release(&portmanagers[port].lock); 
   return -1;
+}
+portmanagers[port].is_bound = 1;
+release(&portmanagers[port].lock);
+
+  return 0;
 }
 
 //
@@ -74,10 +134,46 @@ sys_unbind(void)
 uint64
 sys_recv(void)
 {
-  //
-  // Your code here.
-  //
-  return -1;
+ struct proc* p = myproc();
+   
+  int dport;
+  uint64 src;
+  uint64 sport;
+  uint64 buf;
+  int maxlen;
+
+
+  argint(0, &dport);
+  argaddr(1, &src);
+  argaddr(2, &sport);
+  argaddr(3, &buf);
+  argint(4, &maxlen);
+
+  struct portmanager *ctx = &portmanagers[dport];
+  
+  acquire(&ctx->lock);
+
+  while (!ctx->is_bound || ctx->count == 0) {
+    sleep(ctx, &ctx->lock);
+  }
+
+  int head = ctx->head;
+  struct data *pkg = &ctx->portdatas[head];
+  int copy_len = pkg->len > maxlen ? maxlen : pkg->len;
+
+ 
+  copyout(p->pagetable, src, (char*)&pkg->src, sizeof(pkg->src));
+  copyout(p->pagetable, sport, (char*)&pkg->sport, sizeof(pkg->sport));
+  copyout(p->pagetable, buf, pkg->load, copy_len);
+
+
+  kfree(pkg->load);
+  ctx->head = (head + 1) %16;
+  ctx->count--;
+
+  release(&ctx->lock);
+  return copy_len;
+
 }
 
 // This code is lifted from FreeBSD's ping.c, and is copyright by the Regents
@@ -187,12 +283,39 @@ ip_rx(char *buf, int len)
   if(seen_ip == 0)
     printf("ip_rx: received an IP packet\n");
   seen_ip = 1;
-
-  //
-  // Your code here.
-  //
   
+  
+  struct eth *eth = (struct eth *) buf;
+  struct ip *ip = (struct ip *)(eth + 1);
+
+  
+  struct data portdata;
+
+  //  验证是否为UDP协议（IP头的ip_p字段是协议类型，UDP的协议号是17）
+  if (ip->ip_p == IPPROTO_UDP) {
+
+  struct udp *udp = (struct udp *)(ip + 1);
+  
+  uint32 dport = ntohs(udp->dport);
+
+  struct portmanager *tmp = &portmanagers[dport];
+  acquire(&tmp->lock);
+
+   if (tmp->is_bound) {  // 已绑定则插入队列
+      portdata.src = ntohl(ip->ip_src);
+      portdata.sport = ntohs(udp->sport);
+      portdata.load  = (char*)(udp + 1);
+      portdata.len  = ntohs(udp->ulen) - sizeof(struct udp);
+      queue_push(tmp, portdata);  
+    }
+  release(&tmp->lock);
+
+  kfree(buf); 
 }
+return;
+}
+
+
 
 //
 // send an ARP reply packet to tell qemu to map

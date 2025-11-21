@@ -104,7 +104,25 @@ e1000_transmit(char *buf, int len)
   // return -1 on failure (e.g., there is no descriptor available)
   // so that the caller knows to free buf.
   //
+  
+  int idx = regs[E1000_TDT];
+  if (!(tx_ring[idx].status & E1000_TXD_STAT_DD)) {
+  return -1;
+}
 
+  if((tx_ring[idx].addr)){
+    kfree((void*)tx_ring[idx].addr);
+  }
+
+  tx_ring[idx].addr = (uint64)buf;
+  tx_ring[idx].length = len;
+  tx_ring[idx].cmd = E1000_TXD_CMD_EOP | E1000_TXD_CMD_RS;  // 标记帧结束+请求状态
+  tx_ring[idx].status = 0;  // 清除完成标志
+
+  __sync_synchronize();
+
+
+  regs[E1000_TDT] = (idx + 1) % TX_RING_SIZE;
   
   return 0;
 }
@@ -118,8 +136,42 @@ e1000_recv(void)
   // Check for packets that have arrived from the e1000
   // Create and deliver a buf for each packet (using net_rx()).
   //
+  int idx = regs[E1000_RDT];
+  int nidx = (idx + 1) % RX_RING_SIZE;
+  
+  while (1) {
+    uint32 rdh = regs[E1000_RDH];
+    if (nidx == (rdh % RX_RING_SIZE)) {
+      break;
+    }
+
+    if (!(rx_ring[nidx].status & E1000_RXD_STAT_DD)) {
+      break; 
+    }
+  
+    net_rx((void*)rx_ring[nidx].addr, rx_ring[nidx].length);  
+    void* new = kalloc();
+    if (!new) {
+      panic("e1000_recv: kalloc failed (no rx buffer)");
+    }
+
+
+    rx_ring[nidx].addr = (uint64)new;
+    rx_ring[nidx].status = 0; // 清0所有状态位（包括DD）
+    __sync_synchronize(); 
+
+
+    regs[E1000_RDT] = nidx;
+
+
+    nidx = (nidx + 1) % RX_RING_SIZE;
+  }
+
 
 }
+
+
+
 
 void
 e1000_intr(void)
