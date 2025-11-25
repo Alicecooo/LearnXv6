@@ -1,0 +1,15 @@
+{
+    "files.associations": {
+        "param.h": "c",
+        "memlayout.h": "c",
+        "cstdlib": "c",
+        "random": "c",
+        "memory": "c",
+        "types.h": "c",
+        "spinlock.h": "c",
+        "riscv.h": "c",
+        "defs.h": "c",
+        "proc.h": "c",
+        "atomic": "c"
+    }
+}
