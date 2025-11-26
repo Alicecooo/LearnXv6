@@ -14,11 +14,10 @@ struct spinlock {
 #ifdef LAB_LOCK
 // Reader-writer lock.
 struct rwspinlock {
-    volatile int  reader;
-    volatile int  wait;
-    volatile int  writer;
-    volatile int  locked;
-    struct spinlock l;
+   volatile int reader;
+   volatile int writer_hold;
+   volatile int writer_wait;
+   struct spinlock l;
 };
 
 

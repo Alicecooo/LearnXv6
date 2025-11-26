@@ -109,7 +109,7 @@ kalloc(void)
 
       
     if (r == 0) {
-        int cnt = 16; 
+        int cnt = 8; 
         struct run *head = 0, *tail = 0;
 
         for (int i = 0; i < NCPU && cnt > 0; i++) {

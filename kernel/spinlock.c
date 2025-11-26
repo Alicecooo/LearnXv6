@@ -8,6 +8,9 @@
 #include "proc.h"
 #include "defs.h"
 
+        
+
+
 #ifdef LAB_LOCK
 #define NLOCK 500
 
@@ -55,6 +58,8 @@ initlock(struct spinlock *lk, char *name)
   findslot(lk);
 #endif
 }
+
+
 
 // Acquire the lock.
 // Loops (spins) until the lock is acquired.
@@ -124,76 +129,46 @@ release(struct spinlock *lk)
 static void
 read_acquire_inner(struct rwspinlock *rwlk)
 {
-
-    while (__atomic_load_n(&rwlk->writer, __ATOMIC_SEQ_CST) > 0 ||
-           __atomic_load_n(&rwlk->wait, __ATOMIC_SEQ_CST) > 0) {
-
-    }
-
-    __atomic_fetch_add(&rwlk->reader, 1, __ATOMIC_SEQ_CST);
-    __sync_synchronize(); // 内存屏障：确保读者计数更新后，再检查写者状态
-
-
-    if (__atomic_load_n(&rwlk->writer, __ATOMIC_SEQ_CST) > 0 ||
-        __atomic_load_n(&rwlk->wait, __ATOMIC_SEQ_CST) > 0) {
-        __atomic_fetch_sub(&rwlk->reader, 1, __ATOMIC_SEQ_CST);
-        __sync_synchronize();
-        read_acquire_inner(rwlk); 
-    }
-
+ 
+    acquire(&rwlk->l);
+     while(__atomic_load_n(&rwlk->writer_hold ,__ATOMIC_SEQ_CST) != 0 
+      || __atomic_load_n(&rwlk->writer_wait,__ATOMIC_SEQ_CST) > 0){
+    
+     }
+     __atomic_fetch_add(&rwlk->reader,1,__ATOMIC_SEQ_CST);
+    release(&rwlk->l);
 }
-
 
 static void
 read_release_inner(struct rwspinlock *rwlk)
 {
 
-    __atomic_fetch_sub(&rwlk->reader, 1, __ATOMIC_SEQ_CST);
-    __sync_synchronize();
-
-
-    if (__atomic_load_n(&rwlk->reader, __ATOMIC_SEQ_CST) == 0 &&
-        __atomic_load_n(&rwlk->writer, __ATOMIC_SEQ_CST) > 0) {
-
-    }
+  __atomic_fetch_sub(&rwlk->reader,1,__ATOMIC_SEQ_CST);
 }
 
 static void
 write_acquire_inner(struct rwspinlock *rwlk)
 {
+  acquire(&rwlk->l);
+ 
+  __atomic_fetch_add(&rwlk->writer_hold,1,__ATOMIC_SEQ_CST);
 
-   __atomic_fetch_add(&rwlk->writer, 1, __ATOMIC_SEQ_CST);
-    __sync_synchronize();
+  while(__atomic_load_n(&rwlk->reader,__ATOMIC_SEQ_CST) > 0 || 
+  __atomic_load_n(&rwlk->writer_wait,__ATOMIC_SEQ_CST) > 0){
 
-
-    while (__sync_lock_test_and_set(&rwlk->locked, 1)) {
-
-    }
-
-
-    __atomic_store_n(&rwlk->wait, 1, __ATOMIC_SEQ_CST);
-    __sync_synchronize();
-
-    while (__atomic_load_n(&rwlk->reader, __ATOMIC_SEQ_CST) != 0) {
-
-    }
+  }
+  __atomic_fetch_add(&rwlk->writer_wait,1,__ATOMIC_SEQ_CST);
+  __atomic_fetch_sub(&rwlk->writer_hold,1,__ATOMIC_SEQ_CST);
+  
+  release(&rwlk->l);
 }
 
 static void
 write_release_inner(struct rwspinlock *rwlk)
-{
+{  
+  
+  __atomic_fetch_sub(&rwlk->writer_wait,1, __ATOMIC_SEQ_CST);
 
-
-
-    __atomic_fetch_sub(&rwlk->writer, 1, __ATOMIC_SEQ_CST);
-    __sync_synchronize();
-
-    __sync_lock_release(&rwlk->locked);
-   
-    while (__atomic_load_n(&rwlk->writer, __ATOMIC_SEQ_CST) == 0) {
-        __atomic_store_n(&rwlk->wait, 0, __ATOMIC_SEQ_CST);
-        __sync_synchronize();
-    }
 }
 
 void
@@ -227,13 +202,10 @@ write_release(struct rwspinlock *rwlk)
 void
 initrwlock(struct rwspinlock *rwlk)
 {
-  // Replace this with your implementation.
-
-   __atomic_store_n(&rwlk->writer, 0, __ATOMIC_SEQ_CST);
-   __atomic_store_n(&rwlk->reader, 0, __ATOMIC_SEQ_CST);
-   __atomic_store_n(&rwlk->wait, 0, __ATOMIC_SEQ_CST);
-  //  __atomic_store_n(&rwlk->locked, 0, __ATOMIC_SEQ_CST);
-  __sync_synchronize();
+  rwlk->reader = 0;
+  rwlk->writer_wait = 0;
+  rwlk->writer_hold = 0;
+  initlock(&rwlk->l,"rwlk");
 }
 
 // Test rwspinlock implementation.

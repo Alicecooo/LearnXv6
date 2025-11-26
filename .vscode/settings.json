@@ -10,6 +10,8 @@
         "riscv.h": "c",
         "defs.h": "c",
         "proc.h": "c",
-        "atomic": "c"
+        "atomic": "c",
+        "compare": "c",
+        "cstdint": "c"
     }
 }
