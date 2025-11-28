@@ -31,7 +31,7 @@ OBJS = \
   $K/kernelvec.o \
   $K/plic.o \
   $K/virtio_disk.o
-
+  
 OBJS_KCSAN = \
   $K/start.o \
   $K/console.o \
@@ -195,8 +195,7 @@ UPROGS=\
 	$U/_logstress\
 	$U/_forphan\
 	$U/_dorphan\
-
-
+	$U/_symlinktest
 
 ifeq ($(LAB),util)
 UPROGS += \

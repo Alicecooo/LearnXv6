@@ -16,6 +16,8 @@
 #include "file.h"
 #include "fcntl.h"
 
+
+
 // Fetch the nth word-sized system call argument as a file descriptor
 // and return both the descriptor and the corresponding struct file.
 static int
@@ -309,6 +311,7 @@ sys_open(void)
   struct file *f;
   struct inode *ip;
   int n;
+  int depth = 0;
 
   argint(1, &omode);
   if((n = argstr(0, path, MAXPATH)) < 0)
@@ -349,6 +352,31 @@ sys_open(void)
     return -1;
   }
 
+//这里使用循环感觉是一种更好的方式
+  while (ip->type == T_SYMLINK && !(omode & O_NOFOLLOW)) {
+    char target[MAXPATH];
+    memset(target, 0, MAXPATH);
+
+    if ((n = readi(ip, 0, (uint64)target, 0, MAXPATH)) < 0) {
+      iunlockput(ip);
+      end_op();
+      return -1;
+    }
+    iunlockput(ip);
+    if((ip = namei(target)) == 0){ 
+      end_op();
+      return -1;
+    }
+
+    ilock(ip);
+    depth++;
+    if (depth > 10) {
+      iunlockput(ip);
+      end_op();
+      return -1;
+    }
+  }
+
   if(ip->type == T_DEVICE){
     f->type = FD_DEVICE;
     f->major = ip->major;
@@ -369,6 +397,8 @@ sys_open(void)
 
   return fd;
 }
+
+
 
 uint64
 sys_mkdir(void)
@@ -502,4 +532,41 @@ sys_pipe(void)
     return -1;
   }
   return 0;
+}
+
+uint64
+sys_symlink(void){
+  char path[MAXPATH], target[MAXPATH];
+  memset(path,0,MAXPATH);
+  memset(target,0,MAXPATH);
+
+  struct inode *ip;
+  int n,a;
+
+  if((n = argstr(0, target, MAXPATH)) < 0)
+    return -1;
+
+  if ((n = argstr(1, path, MAXPATH)) < 0)
+    return -1;
+
+  begin_op();
+
+  if((ip = namei(path)) != 0){
+    end_op();
+    return -1;
+  }
+
+
+  ip = create(path, T_SYMLINK, 0, 0);
+   if(ip == 0){
+    end_op();
+    return -1;
+  }
+
+  if ((a = writei(ip, 0, (uint64)target, 0, MAXPATH)) < 0){
+    iunlockput(ip);
+    end_op();
+    return  -1;
+  }
+return 0;
 }
