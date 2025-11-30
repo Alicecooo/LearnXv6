@@ -1,3 +1,4 @@
+#include "defs.h"
 // Saved registers for kernel context switches.
 struct context {
   uint64 ra;
@@ -81,6 +82,19 @@ struct trapframe {
 
 enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+struct vma
+{     
+    struct file *f; 
+    uint64 addr;
+    uint64 len;  
+    int npage; 
+    int valid;  
+    int prot;     
+    int flag;    
+    int offset; // 0
+};
+
+
 // Per-process state
 struct proc {
   struct spinlock lock;
@@ -104,4 +118,6 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  struct vma vmas[16];
+  uint64 maxaddr;
 };

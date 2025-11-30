@@ -5,6 +5,11 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
+#include "fs.h"
+#include "sleeplock.h"
+#include "file.h"
+#include "fcntl.h"
+
 
 struct spinlock tickslock;
 uint ticks;
@@ -68,10 +73,57 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
-  } else if((r_scause() == 15 || r_scause() == 13) &&
-            vmfault(p->pagetable, r_stval(), (r_scause() == 13)? 1 : 0) != 0) {
-    // page fault on lazily-allocated page
-  } else {
+  } else if(r_scause() == 15 || r_scause() == 13){
+  uint64 va = r_stval();
+  va = PGROUNDDOWN(va);
+
+  if(va >= MAXVA){
+    setkilled(p);
+    kexit(-1);
+  }
+  int found =0;
+  for(int i = 0 ;i < 16; i++){
+    struct vma* vma = &p->vmas[i];
+    if(va >= vma->addr && va < vma->addr + vma->len && vma->valid ){
+      uint64 pa = (uint64)kalloc();
+      if (pa == 0) { 
+        setkilled(p);
+        kexit(-1);
+      }
+      memset((void*)pa,0,PGSIZE);
+
+   
+      ilock(vma->f->ip);
+      if(readi(vma->f->ip, 0, pa, vma->offset + va - vma->addr, PGSIZE) < 0) {
+        iunlock(vma->f->ip);
+        kfree((void*)pa);
+        break;
+      }
+      iunlock(vma->f->ip);
+
+    int perm = PTE_U | PTE_V;
+    if (vma->prot & PROT_READ) perm |= PTE_R;
+    if (vma->prot & PROT_WRITE) {
+        perm |= PTE_W; 
+        }
+    if (vma->prot & PROT_EXEC) perm |= PTE_X;
+      
+
+
+    if(mappages(p->pagetable, va, PGSIZE, pa, perm) < 0){
+          kfree((void*)pa);
+          setkilled(p);
+          kexit(-1);
+      }
+      found = 1;
+      break; 
+    }     
+  }
+  if(!found){
+     setkilled(p);
+     kexit(-1);
+  }
+} else {
     printf("usertrap(): unexpected scause 0x%lx pid=%d\n", r_scause(), p->pid);
     printf("            sepc=0x%lx stval=0x%lx\n", r_sepc(), r_stval());
     setkilled(p);

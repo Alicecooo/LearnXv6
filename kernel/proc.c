@@ -6,6 +6,7 @@
 #include "proc.h"
 #include "defs.h"
 
+
 struct cpu cpus[NCPU];
 
 struct proc proc[NPROC];
@@ -146,6 +147,15 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+
+   for( int i=0 ; i< 16 ; i++ )
+   {
+     p->vmas[i].valid = 0;
+     p->vmas[i].npage = 0;
+   }
+   p->maxaddr = MAXVA - 2*PGSIZE;
+
+
   return p;
 }
 
@@ -273,6 +283,16 @@ kfork(void)
   }
   np->sz = p->sz;
 
+  np->maxaddr = p->maxaddr;
+   for( int i=0 ; i<16 ; i++ ){
+     if( p->vmas[i].valid )
+     {
+       filedup( p->vmas[i].f );
+       memmove( &np->vmas[i] , &p->vmas[i] , sizeof(struct vma));
+     }
+    }
+
+
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
 
@@ -337,6 +357,15 @@ kexit(int status)
     }
   }
 
+     for (int i = 0; i < 16; i++) {
+        struct vma *vma = &p->vmas[i];
+        if (vma->valid && vma->npage > 0) {
+            munmap(p, vma, vma->addr, vma->len);
+            vma->valid = 0;
+            vma->npage = 0;
+        }
+      }
+      
   begin_op();
   iput(p->cwd);
   end_op();
@@ -685,3 +714,5 @@ procdump(void)
     printf("\n");
   }
 }
+
+

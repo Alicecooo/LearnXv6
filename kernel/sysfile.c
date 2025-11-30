@@ -15,7 +15,8 @@
 #include "sleeplock.h"
 #include "file.h"
 #include "fcntl.h"
-
+#include "memlayout.h"
+void munmap(struct proc *p, struct vma *vma, uint64 addr, int len);
 // Fetch the nth word-sized system call argument as a file descriptor
 // and return both the descriptor and the corresponding struct file.
 static int
@@ -502,4 +503,121 @@ sys_pipe(void)
     return -1;
   }
   return 0;
+}
+
+
+
+uint64 sys_mmap(void)
+{
+    int flag, fd, prot,len,offset;
+    uint64 addr;
+    argaddr(0, &addr); 
+    argint(1, &len);
+    argint(2, &prot);
+    argint(3, &flag);
+    argint(4, &fd);
+    argint(5, &offset);
+
+    if (fd < 0 || fd >= NOFILE) return 0xffffffffffffffff;
+    struct proc *p = myproc();
+    struct file *f = p->ofile[fd];
+    if (!f) return 0xffffffffffffffff;
+
+    if ((prot & PROT_READ) && !f->readable) return 0xffffffffffffffff;
+    if ((flag & MAP_SHARED) && (prot & PROT_WRITE) && !f->writable) return 0xffffffffffffffff;
+
+    int idx = -1;
+    for (int i = 0; i < 16; ++i) {
+        if (!p->vmas[i].valid) { idx = i; break; }
+    }
+    if (idx == -1) return 0xffffffffffffffff;
+
+
+    len = PGROUNDUP(len);
+    p->maxaddr = PGROUNDDOWN(p->maxaddr - len);
+
+    struct vma* vma = &p->vmas[idx];
+    vma->valid = 1;
+    vma->f = f;
+    filedup(f);
+    vma->addr = p->maxaddr; 
+    vma->flag = flag;
+    vma->offset = offset;
+    vma->prot = prot;
+    vma->len = len;
+    vma->npage = len / PGSIZE; 
+    return vma->addr;
+}
+
+
+uint64 sys_munmap(void) {
+    uint64 addr;
+    int len;
+    argaddr(0, &addr);
+    argint(1, &len);
+
+    if (len <= 0 || addr >= MAXVA) {
+        return -1;
+    }
+
+    struct proc *p = myproc();
+    struct vma *vma = 0;
+    int found = 0;
+    for (int i = 0; i < 16; i++) {
+        vma = &p->vmas[i];
+        if (vma->valid &&
+            addr >= vma->addr &&
+            addr + len <= vma->addr + vma->len) {
+            found = 1;
+            break;
+        }
+    }
+    if (!found) {
+        return -1;
+    }
+
+    
+    munmap(p, vma, addr, len);
+    return 0;
+}
+
+
+ void munmap(struct proc *p, struct vma *vma, uint64 addr, int len) {
+    int do_free = 1;
+    uint64 va = addr;
+    int npages = PGROUNDUP(len) / PGSIZE;
+    struct file *f = vma->f;
+    uint fizesize = f->ip->size;
+
+    // 判断是否需要写回
+    int can_write = (vma->flag & MAP_SHARED) && (vma->prot & PROT_WRITE) && f->writable;
+
+    for (int j = 0; j < npages; j++) {
+        if (walkaddr(p->pagetable, va) != 0) {
+            if (can_write) {
+                int off = va - addr;
+                // 计算实际可写入长度（不超过文件大小）
+                int n = (vma->offset + off + PGSIZE > fizesize) ? fizesize - (vma->offset + off) : PGSIZE;
+                if (n > 0) {
+                    filewriteoff(f, va, n, vma->offset + off);
+                }
+            }
+            uvmunmap(p->pagetable, va, 1, do_free);
+        }
+        va += PGSIZE;
+    }
+
+  
+    if (addr == vma->addr) {
+        vma->addr = va;
+        vma->offset += npages * PGSIZE;
+    }
+    vma->npage -= npages;
+    vma->len -= len;
+
+    if (vma->npage == 0) {
+        fileclose(vma->f);
+        vma->valid = 0;
+        vma->f = 0;
+    }
 }

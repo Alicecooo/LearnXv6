@@ -12,10 +12,13 @@ struct spinlock;
 struct sleeplock;
 struct stat;
 struct superblock;
+struct vma;
 #ifdef LAB_LOCK
 struct rwspinlock;
 #endif
 
+int filewriteoff(struct file *f, uint64 addr, int n , int off);
+void munmap(struct proc *p, struct vma *vma, uint64 addr, int len);
 // bio.c
 void            binit(void);
 struct buf*     bread(uint, uint);
