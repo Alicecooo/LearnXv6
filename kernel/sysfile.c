@@ -606,9 +606,8 @@ uint64 sys_munmap(void) {
         }
         va += PGSIZE;
     }
-
-  
-    if (addr == vma->addr) {
+    
+   if (addr == vma->addr) {
         vma->addr = va;
         vma->offset += npages * PGSIZE;
     }
